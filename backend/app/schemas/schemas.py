@@ -89,7 +89,6 @@ class ProjectUpdate(BaseModel):
     start_date: Optional[str] = None
     deadline: Optional[str] = None
     completion_percentage: Optional[float] = None
-    is_archived: Optional[bool] = None
 
 
 class ProjectOut(BaseModel):
@@ -110,7 +109,6 @@ class ProjectOut(BaseModel):
     predicted_completion_date: Optional[datetime] = None
     predicted_delay_days: Optional[int] = 0
     risk_level: Optional[str] = None
-    is_archived: bool = False
     team_members: List[str] = []
     created_at: datetime
     updated_at: Optional[datetime]
@@ -141,8 +139,6 @@ class TaskCreate(BaseModel):
     deadline: Optional[str] = None
     completion_percentage: float = Field(default=0.0, ge=0.0, le=100.0)
     prerequisite_tasks: List[str] = []
-    labels: List[str] = []
-    subtasks: List[Dict[str, Any]] = []
 
 
 class TaskUpdate(BaseModel):
@@ -158,8 +154,6 @@ class TaskUpdate(BaseModel):
     deadline: Optional[str] = None
     completion_percentage: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     prerequisite_tasks: Optional[List[str]] = None
-    labels: Optional[List[str]] = None
-    subtasks: Optional[List[Dict[str, Any]]] = None
 
 
 class TaskOut(BaseModel):
@@ -179,8 +173,6 @@ class TaskOut(BaseModel):
     deadline: Optional[datetime]
     completion_percentage: float
     prerequisite_tasks: List[str] = []
-    labels: List[str] = []
-    subtasks: List[Dict[str, Any]] = []
     delay_probability: Optional[float] = None
     predicted_duration: Optional[int] = None
     risk_level: Optional[str] = None
