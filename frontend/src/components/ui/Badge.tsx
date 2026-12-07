@@ -51,13 +51,16 @@ export function Badge({ children, variant = 'primary', size = 'sm', dot = false,
 // Status-specific badge
 export function StatusBadge({ status }: { status: string }) {
   const map: Record<string, { label: string; variant: BadgeVariant }> = {
-    not_started: { label: 'Not Started', variant: 'ghost' },
+    not_started: { label: 'To Do', variant: 'ghost' },
     in_progress: { label: 'In Progress', variant: 'secondary' },
+    in_review: { label: 'In Review', variant: 'primary' },
     completed: { label: 'Completed', variant: 'success' },
     blocked: { label: 'Blocked', variant: 'danger' },
     delayed: { label: 'Delayed', variant: 'warning' },
     planning: { label: 'Planning', variant: 'info' },
     active: { label: 'Active', variant: 'primary' },
+    on_hold: { label: 'On Hold', variant: 'warning' },
+    cancelled: { label: 'Cancelled', variant: 'ghost' },
   };
 
   const current = map[status] || { label: status, variant: 'ghost' };

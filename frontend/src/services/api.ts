@@ -110,16 +110,22 @@ export const employeesApi = {
   list: () => api.get('/employees'),
   get: (id: string) => api.get(`/employees/${id}`),
   workload: () => api.get('/employees/workload'),
+  recommendations: () => api.get('/employees/recommendations/rebalance'),
+  applyRecommendation: (taskId: string, toEmployeeId: string) =>
+    api.post('/employees/recommendations/apply', { task_id: taskId, to_employee_id: toEmployeeId }),
 };
 
 // ─── Predictions ────────────────────────────────────────
 export const predictionsApi = {
+  latest: (projectId?: string) => api.get('/predictions/latest', { params: projectId ? { project_id: projectId } : undefined }),
   taskDelay: (taskId: string) => api.post(`/predictions/task-delay/${taskId}`),
   batchPredict: (projectId: string) => api.post(`/predictions/batch/${projectId}`),
   projectCompletion: (projectId: string) => api.get(`/predictions/project-completion/${projectId}`),
   dependencySuggestions: (projectId: string) =>
     api.get(`/predictions/dependencies/${projectId}`),
   approveDependency: (id: string) => api.post(`/predictions/dependencies/${id}/approve`),
+  rejectDependency: (id: string) => api.post(`/predictions/dependencies/${id}/reject`),
+  evaluationMetrics: () => api.get('/predictions/evaluation-metrics'),
 };
 
 // ─── Simulation ─────────────────────────────────────────
@@ -130,6 +136,9 @@ export const simulationApi = {
     additional_delay_days: number;
     employee_reallocation?: Record<string, string>;
   }) => api.post('/simulation/run', data),
+  advanced: (data: Record<string, unknown>) => api.post('/simulation/advanced', data),
+  apply: (data: { project_id: string; task_id: string; scenario_type: string; delta_days?: number; new_assignee_id?: string }) =>
+    api.post('/simulation/apply', data),
   list: (projectId: string) => api.get(`/simulation/results/${projectId}`),
 };
 
@@ -145,6 +154,7 @@ export const dashboardApi = {
   recentActivity: () => api.get('/dashboard/activity'),
   riskAlerts: () => api.get('/dashboard/risk-alerts'),
   timeline: () => api.get('/dashboard/timeline'),
+  riskDistribution: () => api.get('/dashboard/risk-distribution'),
 };
 
 // ─── AI Assistant ───────────────────────────────────────
@@ -158,4 +168,76 @@ export const notificationsApi = {
   list: () => api.get('/notifications'),
   markRead: (id: string) => api.put(`/notifications/${id}/read`),
   markAllRead: () => api.put('/notifications/read-all'),
+};
+
+// ─── Milestones ─────────────────────────────────────────
+export const milestonesApi = {
+  list: (projectId?: string) => api.get('/milestones', { params: projectId ? { project_id: projectId } : undefined }),
+  create: (data: { project_id: string; title: string; description?: string; due_date: string; status?: string }) =>
+    api.post('/milestones', data),
+  update: (id: string, data: Record<string, unknown>) => api.put(`/milestones/${id}`, data),
+  delete: (id: string) => api.delete(`/milestones/${id}`),
+};
+
+// ─── Organizations & Teams ──────────────────────────────
+export const organizationsApi = {
+  me: () => api.get('/organizations/me'),
+  create: (name: string) => api.post('/organizations', { name }),
+  teams: () => api.get('/organizations/teams'),
+  createTeam: (data: { name: string; description?: string; lead_id?: string }) =>
+    api.post('/organizations/teams', data),
+  addTeamMember: (teamId: string, employeeId: string, role = 'member') =>
+    api.post(`/organizations/teams/${teamId}/members`, { employee_id: employeeId, role }),
+  users: () => api.get('/organizations/users'),
+  updateUserRole: (userId: string, role: string) =>
+    api.put(`/organizations/users/${userId}/role`, { role }),
+};
+
+// ─── Collaboration ──────────────────────────────────────
+export const collaborationApi = {
+  comments: (taskId: string) => api.get(`/collaboration/tasks/${taskId}/comments`),
+  addComment: (taskId: string, content: string) =>
+    api.post(`/collaboration/tasks/${taskId}/comments`, { content }),
+  attachments: (taskId: string) => api.get(`/collaboration/tasks/${taskId}/attachments`),
+  uploadAttachment: (taskId: string, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post(`/collaboration/tasks/${taskId}/attachments`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  announcements: (projectId?: string) =>
+    api.get('/collaboration/announcements', { params: projectId ? { project_id: projectId } : undefined }),
+  createAnnouncement: (data: { project_id?: string; title: string; message: string }) =>
+    api.post('/collaboration/announcements', data),
+};
+
+// ─── Risk & Explainable Health Score ────────────────────
+export const healthRiskApi = {
+  projectRisks: () => api.get('/risk/projects'),
+  projectHealth: (projectId: string) => api.get(`/health/score/${projectId}`),
+  updateWeights: (weights: Record<string, number>) => api.put('/health/weights', weights),
+};
+
+// ─── Smart Import, Portfolio Reports & Settings ─────────
+export const importApi = {
+  parse: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post('/import/parse', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  commit: (data: Record<string, unknown>) => api.post('/import/commit', data),
+};
+
+export const reportsApi = {
+  portfolio: (params?: Record<string, unknown>) => api.get('/reports/portfolio', { params }),
+};
+
+export const settingsApi = {
+  getThresholds: () => api.get('/settings/thresholds'),
+  updateThresholds: (data: { low: number; moderate: number; high: number }) =>
+    api.put('/settings/thresholds', data),
+  updateProfile: (name: string) => api.put('/settings/profile', { name }),
+  updatePassword: (current_password: string, new_password: string) =>
+    api.put('/settings/password', { current_password, new_password }),
 };

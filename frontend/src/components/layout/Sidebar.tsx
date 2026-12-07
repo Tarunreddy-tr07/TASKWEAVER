@@ -4,28 +4,33 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, FolderKanban, CheckSquare, GitBranch, TrendingUp,
   AlertTriangle, Beaker, Users, BarChart3, Settings, ChevronLeft,
-  ChevronRight, Zap, Brain
+  ChevronRight, Zap, Brain, Calendar, UploadCloud
 } from 'lucide-react';
 import { cn } from '../../utils/design';
 
 const navItems = [
-  { path: '/dashboard', icon: LayoutDashboard, label: 'Overview', group: 'main' },
-  { path: '/projects', icon: FolderKanban, label: 'Projects', group: 'main' },
-  { path: '/tasks', icon: CheckSquare, label: 'My Tasks', group: 'main' },
-  { path: '/dependencies', icon: GitBranch, label: 'Dependency Intelligence', group: 'ai' },
-  { path: '/forecasting', icon: TrendingUp, label: 'Delay Forecasting', group: 'ai' },
-  { path: '/risk', icon: AlertTriangle, label: 'Risk Analysis', group: 'ai' },
-  { path: '/simulator', icon: Beaker, label: 'What-If Simulator', group: 'ai' },
-  { path: '/workload', icon: Users, label: 'Workload Analytics', group: 'ai' },
-  { path: '/insights', icon: Brain, label: 'AI Insights', group: 'ai' },
-  { path: '/reports', icon: BarChart3, label: 'Reports', group: 'general' },
-  { path: '/settings', icon: Settings, label: 'Settings', group: 'general' },
+  { path: '/dashboard', icon: LayoutDashboard, label: 'Overview', group: 'workspace' },
+  { path: '/projects', icon: FolderKanban, label: 'Projects', group: 'workspace' },
+  { path: '/tasks', icon: CheckSquare, label: 'My Tasks & Kanban', group: 'workspace' },
+  { path: '/calendar', icon: Calendar, label: 'Calendar', group: 'workspace' },
+  { path: '/import', icon: UploadCloud, label: 'Smart Import', group: 'workspace' },
+
+  { path: '/forecasting', icon: TrendingUp, label: 'Delay Forecasting', group: 'intelligence' },
+  { path: '/dependencies', icon: GitBranch, label: 'Dependencies & Ripple', group: 'intelligence' },
+  { path: '/risk', icon: AlertTriangle, label: 'Health & Risk', group: 'intelligence' },
+  { path: '/workload', icon: Users, label: 'Workload Analytics', group: 'intelligence' },
+  { path: '/simulator', icon: Beaker, label: 'What-If Simulator', group: 'intelligence' },
+  { path: '/insights', icon: Brain, label: 'AI Project Copilot', group: 'intelligence' },
+
+  { path: '/reports', icon: BarChart3, label: 'Portfolio Analytics', group: 'admin' },
+  { path: '/teams', icon: Users, label: 'Teams & Roles', group: 'admin' },
+  { path: '/settings', icon: Settings, label: 'Settings', group: 'admin' },
 ];
 
 const groups = [
-  { key: 'main', label: 'Workspace' },
-  { key: 'ai', label: 'AI Intelligence' },
-  { key: 'general', label: 'General' },
+  { key: 'workspace', label: 'Workspace' },
+  { key: 'intelligence', label: 'AI & Decision Support' },
+  { key: 'admin', label: 'Analytics & Admin' },
 ];
 
 interface SidebarProps {
@@ -42,7 +47,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       transition={{ type: 'spring', damping: 28, stiffness: 280 }}
       className="fixed left-0 top-0 h-screen bg-white/95 backdrop-blur-2xl border-r border-slate-200/90 z-40 flex flex-col overflow-hidden shadow-[4px_0_24px_rgba(15,23,42,0.03)]"
     >
-      {/* Brand Logo Header */}
       <div className="h-16 flex items-center px-4 border-b border-slate-200/80 flex-shrink-0 bg-slate-50/50">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-500 to-cyan-500 flex items-center justify-center flex-shrink-0 shadow-md shadow-indigo-500/20">
@@ -60,7 +64,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                   TASKWEAVER
                 </span>
                 <span className="text-[10px] font-bold tracking-widest uppercase text-indigo-600 -mt-0.5">
-                  AI Intelligence
+                  Project Intelligence
                 </span>
               </motion.div>
             )}
@@ -68,7 +72,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         </div>
       </div>
 
-      {/* Nav Groups */}
       <nav className="flex-1 py-4 overflow-y-auto overflow-x-hidden space-y-4">
         {groups.map((group) => {
           const items = navItems.filter((n) => n.group === group.key);
@@ -88,7 +91,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                       key={item.path}
                       to={item.path}
                       className={cn(
-                        'flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 group relative',
+                        'flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-200 group relative',
                         active
                           ? 'bg-indigo-50/80 text-indigo-700 font-semibold border-l-2 border-indigo-600 shadow-sm shadow-indigo-100'
                           : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
@@ -96,7 +99,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                       title={collapsed ? item.label : undefined}
                     >
                       <item.icon
-                        size={18}
+                        size={17}
                         className={cn(
                           'flex-shrink-0 transition-colors',
                           active ? 'text-indigo-600' : 'text-slate-500 group-hover:text-slate-900'
@@ -123,7 +126,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
         })}
       </nav>
 
-      {/* Collapse Toggle */}
       <div className="p-3 border-t border-slate-200/80 flex-shrink-0 bg-slate-50/40">
         <button
           onClick={onToggle}

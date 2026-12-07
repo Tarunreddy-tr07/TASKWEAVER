@@ -23,9 +23,35 @@ export interface Employee {
 }
 
 export type ProjectStatus = 'planning' | 'active' | 'on_hold' | 'completed' | 'cancelled';
-export type TaskStatus = 'not_started' | 'in_progress' | 'completed' | 'blocked' | 'delayed';
+export type TaskStatus = 'not_started' | 'in_progress' | 'in_review' | 'completed' | 'blocked' | 'delayed';
 export type Priority = 'low' | 'medium' | 'high' | 'critical';
 export type RiskLevel = 'low' | 'moderate' | 'high' | 'critical';
+
+export interface SubtaskItem {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface Milestone {
+  id: string;
+  project_id: string;
+  title: string;
+  description?: string;
+  due_date: string;
+  status: 'upcoming' | 'achieved' | 'missed';
+  created_at: string;
+}
+
+export interface TaskHistoryItem {
+  id: string;
+  task_id: string;
+  field_changed: string;
+  old_value: string;
+  new_value: string;
+  changed_by?: string;
+  changed_at: string;
+}
 
 export interface Project {
   id: string;
@@ -45,6 +71,7 @@ export interface Project {
   predicted_completion_date?: string;
   predicted_delay_days?: number;
   risk_level?: RiskLevel;
+  is_archived?: boolean;
   category: string;
   created_at: string;
   updated_at: string;
@@ -67,6 +94,8 @@ export interface Task {
   deadline: string;
   completion_percentage: number;
   prerequisite_tasks: string[];
+  labels?: string[];
+  subtasks?: SubtaskItem[];
   dependent_tasks?: string[];
   delay_probability?: number;
   predicted_duration?: number;

@@ -12,16 +12,19 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(data: UserCreate, db: AsyncSession = Depends(get_db)):
-    # Check if email exists
     result = await db.execute(select(User).where(User.email == data.email))
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
+    # Prevent privilege escalation via public registration
+    requested_role = (data.role or "member").lower()
+    safe_role = requested_role if requested_role in ("member", "manager") else "member"
+
     user = User(
-        name=data.name,
-        email=data.email,
+        name=data.name.strip(),
+        email=data.email.lower().strip(),
         hashed_password=hash_password(data.password),
-        role=data.role,
+        role=safe_role,
     )
     db.add(user)
     await db.commit()
@@ -33,7 +36,7 @@ async def register(data: UserCreate, db: AsyncSession = Depends(get_db)):
 
 @router.post("/login", response_model=TokenResponse)
 async def login(data: UserLogin, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(User).where(User.email == data.email))
+    result = await db.execute(select(User).where(User.email == data.email.lower().strip()))
     user = result.scalar_one_or_none()
     if not user or not verify_password(data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")

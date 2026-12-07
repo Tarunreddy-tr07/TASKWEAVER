@@ -19,6 +19,9 @@ import { WorkloadPage } from './pages/workload/WorkloadPage';
 import { AIInsightsPage } from './pages/insights/AIInsightsPage';
 import { ReportsPage } from './pages/reports/ReportsPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
+import { CalendarPage } from './pages/calendar/CalendarPage';
+import { TeamsPage } from './pages/teams/TeamsPage';
+import { SmartImportPage } from './pages/import/SmartImportPage';
 
 export default function App() {
   return (
@@ -36,6 +39,9 @@ export default function App() {
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/projects/:id" element={<ProjectWorkspacePage />} />
             <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/teams" element={<TeamsPage />} />
+            <Route path="/import" element={<SmartImportPage />} />
             <Route path="/dependencies" element={<DependencyIntelligencePage />} />
             <Route path="/forecasting" element={<DelayForecastingPage />} />
             <Route path="/risk" element={<RiskAnalysisPage />} />

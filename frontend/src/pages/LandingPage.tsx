@@ -260,7 +260,7 @@ export function LandingPage() {
             className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-2xl bg-white/90 border border-slate-200/80 shadow-lg max-w-4xl mx-auto text-left"
           >
             {[
-              { label: 'Forecast Accuracy', value: '94.2%', sub: 'Holdout test evaluation' },
+              { label: 'Model Holdout Fit', value: 'R² 0.78', sub: 'Synthetic duration regression' },
               { label: 'CPM Compute Speed', value: '< 50ms', sub: 'NetworkX topological pass' },
               { label: 'Manager Approved', value: '100%', sub: 'Human-in-the-loop control' },
               { label: 'Production Ready', value: 'Enterprise', sub: 'FastAPI + SQLAlchemy async' },

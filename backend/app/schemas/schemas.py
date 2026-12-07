@@ -1,14 +1,14 @@
-from datetime import datetime, date
-from typing import Optional, List, Any
+from datetime import datetime
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, EmailStr, Field
 
 
 # ─── Auth ─────────────────────────────────────────────────────────────────
 
 class UserCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     email: EmailStr
-    password: str
+    password: str = Field(min_length=6, max_length=128)
     role: str = "member"
 
 
@@ -34,26 +34,42 @@ class TokenResponse(BaseModel):
     user: UserOut
 
 
-# ─── Employee ─────────────────────────────────────────────────────────────
+# ─── Employee & Workload ──────────────────────────────────────────────────
 
 class EmployeeOut(BaseModel):
     id: str
     name: str
     email: str
-    department: Optional[str]
-    role: Optional[str]
+    department: Optional[str] = None
+    role: Optional[str] = None
     skills: List[str] = []
     performance_score: float
     capacity_hours_per_week: int
+    active_tasks: int = 0
+    workload_percentage: float = 0.0
 
     class Config:
         from_attributes = True
 
 
+class ProjectMemberCreate(BaseModel):
+    employee_id: str
+
+
+class ProjectMemberOut(BaseModel):
+    id: str
+    project_id: str
+    employee_id: str
+    employee_name: Optional[str] = None
+    employee_role: Optional[str] = None
+    department: Optional[str] = None
+    joined_at: datetime
+
+
 # ─── Project ──────────────────────────────────────────────────────────────
 
 class ProjectCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=200)
     description: Optional[str] = ""
     status: str = "planning"
     priority: str = "medium"
@@ -69,8 +85,11 @@ class ProjectUpdate(BaseModel):
     status: Optional[str] = None
     priority: Optional[str] = None
     category: Optional[str] = None
+    manager_id: Optional[str] = None
+    start_date: Optional[str] = None
     deadline: Optional[str] = None
     completion_percentage: Optional[float] = None
+    is_archived: Optional[bool] = None
 
 
 class ProjectOut(BaseModel):
@@ -91,6 +110,7 @@ class ProjectOut(BaseModel):
     predicted_completion_date: Optional[datetime] = None
     predicted_delay_days: Optional[int] = 0
     risk_level: Optional[str] = None
+    is_archived: bool = False
     team_members: List[str] = []
     created_at: datetime
     updated_at: Optional[datetime]
@@ -106,21 +126,23 @@ class ProjectListResponse(BaseModel):
     page_size: int
 
 
-# ─── Task ─────────────────────────────────────────────────────────────────
+# ─── Task & Dependencies ──────────────────────────────────────────────────
 
 class TaskCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=200)
     description: Optional[str] = ""
     project_id: str
     assigned_to: Optional[str] = None
     priority: str = "medium"
     status: str = "not_started"
     complexity: str = "medium"
-    estimated_duration: int = 5
+    estimated_duration: int = Field(default=5, ge=1, le=365)
     start_date: Optional[str] = None
     deadline: Optional[str] = None
-    completion_percentage: float = 0.0
+    completion_percentage: float = Field(default=0.0, ge=0.0, le=100.0)
     prerequisite_tasks: List[str] = []
+    labels: List[str] = []
+    subtasks: List[Dict[str, Any]] = []
 
 
 class TaskUpdate(BaseModel):
@@ -130,11 +152,14 @@ class TaskUpdate(BaseModel):
     priority: Optional[str] = None
     status: Optional[str] = None
     complexity: Optional[str] = None
-    estimated_duration: Optional[int] = None
-    actual_duration: Optional[int] = None
+    estimated_duration: Optional[int] = Field(default=None, ge=1, le=365)
+    actual_duration: Optional[int] = Field(default=None, ge=1, le=365)
+    start_date: Optional[str] = None
     deadline: Optional[str] = None
-    completion_percentage: Optional[float] = None
+    completion_percentage: Optional[float] = Field(default=None, ge=0.0, le=100.0)
     prerequisite_tasks: Optional[List[str]] = None
+    labels: Optional[List[str]] = None
+    subtasks: Optional[List[Dict[str, Any]]] = None
 
 
 class TaskOut(BaseModel):
@@ -154,6 +179,8 @@ class TaskOut(BaseModel):
     deadline: Optional[datetime]
     completion_percentage: float
     prerequisite_tasks: List[str] = []
+    labels: List[str] = []
+    subtasks: List[Dict[str, Any]] = []
     delay_probability: Optional[float] = None
     predicted_duration: Optional[int] = None
     risk_level: Optional[str] = None
@@ -162,6 +189,25 @@ class TaskOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class TaskDependencyCreate(BaseModel):
+    depends_on_task_id: str
+    dependency_type: str = "finish_to_start"
+
+
+class TaskDependencyOut(BaseModel):
+    id: str
+    task_id: str
+    task_name: Optional[str] = None
+    depends_on_task_id: str
+    depends_on_task_name: Optional[str] = None
+    dependency_type: str
+    is_predicted: bool
+    confidence: Optional[float] = None
+    approved: bool
+    reason: Optional[str] = None
+    created_at: Optional[datetime] = None
 
 
 # ─── Predictions ──────────────────────────────────────────────────────────
@@ -182,7 +228,7 @@ class PredictionOut(BaseModel):
         from_attributes = True
 
 
-# ─── Simulation ───────────────────────────────────────────────────────────
+# ─── Simulation & Propagation ─────────────────────────────────────────────
 
 class SimulationRequest(BaseModel):
     project_id: str
@@ -216,6 +262,31 @@ class SimulationResponse(BaseModel):
         from_attributes = True
 
 
+class PropagationRequest(BaseModel):
+    task_id: str
+    delay_days: int = Field(ge=1, le=90)
+
+
+class PropagatedTask(BaseModel):
+    task_id: str
+    task_name: str
+    delay_inherited: int
+    new_start_date: str
+    new_end_date: str
+    depth: int
+    is_critical: bool = False
+
+
+class PropagationResponse(BaseModel):
+    root_task_id: str
+    root_task_name: str
+    affected_tasks: List[PropagatedTask]
+    total_delay_days: int
+    project_impact_days: int
+    critical_path_affected: bool
+    critical_path_task_ids: List[str] = []
+
+
 # ─── Dashboard ────────────────────────────────────────────────────────────
 
 class KPIResponse(BaseModel):
@@ -225,6 +296,22 @@ class KPIResponse(BaseModel):
     delayed_tasks: int
     high_risk_tasks: int
     on_time_completion_rate: float
+
+
+# ─── Notifications ────────────────────────────────────────────────────────
+
+class NotificationOut(BaseModel):
+    id: str
+    type: str
+    title: str
+    message: str
+    task_id: Optional[str] = None
+    project_id: Optional[str] = None
+    read: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
 
 
 # ─── Assistant ────────────────────────────────────────────────────────────

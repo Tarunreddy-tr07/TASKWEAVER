@@ -1,14 +1,32 @@
 """
-Prediction service — wraps trained LSTM model and dependency prediction model.
-Falls back gracefully if models are not yet trained.
+Prediction service — wraps trained LSTM/MLP delay model and dependency prediction model.
+Falls back gracefully to feature-grounded heuristics if models are unavailable.
 """
 import os
 import numpy as np
 import joblib
-from typing import Optional, Dict, Any
-from datetime import datetime
+from typing import Dict, Any, Tuple
 
-MODEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../deep_learning/saved_models"))
+from app.config import settings
+
+MODEL_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "../../../deep_learning/saved_models")
+)
+
+COMPLEXITY_NUM = {"low": 0, "medium": 1, "high": 2}
+PRIORITY_NUM = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+
+
+def _to_complexity_enc(val: Any) -> int:
+    if isinstance(val, (int, float)):
+        return int(max(0, min(2, val)))
+    return COMPLEXITY_NUM.get(str(val).lower(), 1)
+
+
+def _to_priority_enc(val: Any) -> int:
+    if isinstance(val, (int, float)):
+        return int(max(0, min(3, val)))
+    return PRIORITY_NUM.get(str(val).lower(), 1)
 
 
 class PredictionService:
@@ -16,6 +34,8 @@ class PredictionService:
         self.lstm_model = None
         self.ml_model = None
         self.scaler = None
+        self.dur_mean = 7.0
+        self.dur_std = 4.0
         self.dep_model = None
         self.dep_scaler = None
         self._loaded = False
@@ -23,25 +43,30 @@ class PredictionService:
     def _try_load(self):
         if self._loaded:
             return
-        # 1. Try loading scaler
+        # 1. Load scaler + regression normalization metadata
         scaler_path = os.path.join(MODEL_DIR, "feature_scaler.pkl")
         if os.path.exists(scaler_path):
             try:
                 loaded_scaler = joblib.load(scaler_path)
-                self.scaler = loaded_scaler.get("scaler", loaded_scaler) if isinstance(loaded_scaler, dict) else loaded_scaler
+                if isinstance(loaded_scaler, dict):
+                    self.scaler = loaded_scaler.get("scaler")
+                    self.dur_mean = float(loaded_scaler.get("dur_mean", 7.0))
+                    self.dur_std = float(loaded_scaler.get("dur_std", 4.0))
+                else:
+                    self.scaler = loaded_scaler
             except Exception as e:
                 print(f"[PredictionService] Scaler load failed: {e}")
 
         # 2. Try loading LSTM Keras model
-        try:
-            import tensorflow as tf
-            lstm_path = os.path.join(MODEL_DIR, "lstm_delay_model.keras")
-            if os.path.exists(lstm_path):
-                self.lstm_model = tf.keras.models.load_model(lstm_path)
-        except Exception:
-            pass
+        lstm_path = os.path.join(MODEL_DIR, "lstm_delay_model.keras")
+        if os.path.exists(lstm_path):
+            try:
+                import tensorflow as tf
+                self.lstm_model = tf.keras.models.load_model(lstm_path, compile=False)
+            except Exception as e:
+                print(f"[PredictionService] LSTM load skipped: {e}")
 
-        # 3. Try loading Joblib Deep Neural Network / ML model
+        # 3. Try loading Joblib Deep MLP / GradientBoosting model
         joblib_path = os.path.join(MODEL_DIR, "delay_model.joblib")
         if os.path.exists(joblib_path):
             try:
@@ -49,69 +74,89 @@ class PredictionService:
             except Exception as e:
                 print(f"[PredictionService] ML model load failed: {e}")
 
-        # 4. Try loading dependency model
-        dep_path = os.path.join(MODEL_DIR, "dependency_model.joblib")
-        dep_keras = os.path.join(MODEL_DIR, "dependency_model.keras")
+        # 4. Try loading dependency model + scaler
         dep_scaler_path = os.path.join(MODEL_DIR, "dep_scaler.pkl")
         if os.path.exists(dep_scaler_path):
             try:
                 d_scaler = joblib.load(dep_scaler_path)
-                self.dep_scaler = d_scaler.get("scaler", d_scaler) if isinstance(d_scaler, dict) else d_scaler
-            except Exception:
-                pass
+                self.dep_scaler = (
+                    d_scaler.get("scaler", d_scaler)
+                    if isinstance(d_scaler, dict)
+                    else d_scaler
+                )
+            except Exception as e:
+                print(f"[PredictionService] Dep scaler load failed: {e}")
+
+        dep_path = os.path.join(MODEL_DIR, "dependency_model.joblib")
+        dep_keras = os.path.join(MODEL_DIR, "dependency_model.keras")
         if os.path.exists(dep_path):
             try:
                 self.dep_model = joblib.load(dep_path)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[PredictionService] Dep joblib load failed: {e}")
         elif os.path.exists(dep_keras):
             try:
                 import tensorflow as tf
-                self.dep_model = tf.keras.models.load_model(dep_keras)
-            except Exception:
-                pass
+                self.dep_model = tf.keras.models.load_model(dep_keras, compile=False)
+            except Exception as e:
+                print(f"[PredictionService] Dep keras load failed: {e}")
 
         self._loaded = True
 
+    def _build_feature_vector(self, features: Dict[str, Any]) -> np.ndarray:
+        """Build 10-feature vector matching train_lstm.py FEATURES order exactly."""
+        est_dur = float(np.clip(features.get("estimated_duration", 5), 1, 60))
+        workload = float(np.clip(features.get("employee_workload", 0.5), 0.0, 1.0))
+        comp_enc = _to_complexity_enc(features.get("task_complexity", 1))
+        prio_enc = _to_priority_enc(features.get("priority", 1))
+        n_deps = float(max(0, features.get("num_dependencies", 0)))
+        proj_prog = float(np.clip(features.get("project_progress", 0.5), 0.0, 1.0))
+        emp_perf = float(np.clip(features.get("employee_performance", 0.85), 0.0, 1.0))
+        days_buf = float(np.clip(features.get("days_remaining", 10), 0, 30)) / 30.0
+        proj_size = float(np.clip(features.get("project_size", 10), 1, 50)) / 50.0
+        active_cnt = float(np.clip(features.get("active_tasks_count", 2), 0, 10))
+
+        return np.array([[
+            est_dur,
+            workload,
+            comp_enc,
+            prio_enc,
+            n_deps,
+            proj_prog,
+            emp_perf,
+            days_buf,
+            proj_size,
+            active_cnt,
+        ]])
+
     def predict_task_delay(self, task_features: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Predict delay probability and duration using LSTM/ML model.
-        Returns prediction dict with probability, duration, confidence, feature importance.
-        """
+        """Predict delay probability, duration, confidence, and source model."""
         self._try_load()
 
         if self.lstm_model and self.scaler:
             return self._lstm_predict(task_features)
-        elif self.ml_model and self.scaler:
+        if self.ml_model and self.scaler:
             return self._ml_predict(task_features)
-        else:
-            return self._heuristic_predict(task_features)
+        return self._heuristic_predict(task_features)
 
     def _ml_predict(self, features: Dict[str, Any]) -> Dict[str, Any]:
-        """Use the trained Deep Neural Network (MLP) / GradientBoosting model."""
         try:
-            feature_vector = np.array([[
-                features.get("estimated_duration", 5),
-                features.get("employee_workload", 0.7),
-                features.get("task_complexity", 1),
-                features.get("priority", 1),
-                features.get("num_dependencies", 0),
-                features.get("project_progress", 0.5),
-                features.get("employee_performance", 0.85),
-                min(features.get("days_remaining", 10), 30) / 30.0,
-                min(features.get("project_size", 25), 50) / 50.0,
-                min(features.get("active_tasks_count", 3), 10),
-            ]])
+            feature_vector = self._build_feature_vector(features)
             scaled = self.scaler.transform(feature_vector)
             clf = self.ml_model["classifier"]
             reg = self.ml_model["regressor"]
-            delay_prob = float(clf.predict_proba(scaled)[0][1])
+            delay_prob = float(np.clip(clf.predict_proba(scaled)[0][1], 0.02, 0.98))
             pred_dur = float(reg.predict(scaled)[0])
-            confidence = 1 - abs(delay_prob - 0.5) * 0.4
+            est_dur = float(features.get("estimated_duration", 5))
+            comp_pct = float(features.get("completion_percentage", 0.0))
+            if comp_pct >= 0.99:
+                delay_prob = min(delay_prob, 0.1)
+                pred_dur = est_dur
+            confidence = round(float(0.60 + abs(delay_prob - 0.5) * 0.70), 4)
             return {
                 "delay_probability": round(delay_prob, 4),
                 "predicted_duration": max(1, int(round(pred_dur))),
-                "confidence_score": round(confidence, 4),
+                "confidence_score": min(0.95, confidence),
                 "source": "deep_mlp",
             }
         except Exception as e:
@@ -119,30 +164,21 @@ class PredictionService:
             return self._heuristic_predict(features)
 
     def _lstm_predict(self, features: Dict[str, Any]) -> Dict[str, Any]:
-        """Use the trained LSTM model."""
         try:
-            feature_vector = np.array([[
-                features.get("estimated_duration", 5),
-                features.get("employee_workload", 0.7),
-                features.get("task_complexity", 1),   # 0=low,1=med,2=high
-                features.get("priority", 1),           # 0=low,1=med,2=high,3=crit
-                features.get("num_dependencies", 0),
-                features.get("project_progress", 0.5),
-                features.get("employee_performance", 0.85),
-                min(features.get("days_remaining", 10), 30) / 30.0,
-                min(features.get("project_size", 25), 50) / 50.0,
-                min(features.get("active_tasks_count", 3), 10),
-            ]])
+            feature_vector = self._build_feature_vector(features)
             scaled = self.scaler.transform(feature_vector)
-            seq_input = np.expand_dims(scaled, axis=1)  # (1, 1, n_features)
+            seq_input = np.expand_dims(scaled, axis=1)
             output = self.lstm_model.predict(seq_input, verbose=0)
-            delay_prob = float(output[0][0])
-            pred_duration = float(output[0][1]) if output.shape[1] > 1 else features.get("estimated_duration", 5) * (1 + delay_prob)
-            confidence = 1 - abs(delay_prob - 0.5) * 0.5
+            delay_prob = float(np.clip(output[0][0], 0.02, 0.98))
+            if output.shape[1] > 1:
+                pred_dur = float(output[0][1]) * self.dur_std + self.dur_mean
+            else:
+                pred_dur = float(features.get("estimated_duration", 5)) * (1 + delay_prob * 0.5)
+            confidence = round(float(0.58 + abs(delay_prob - 0.5) * 0.65), 4)
             return {
                 "delay_probability": round(delay_prob, 4),
-                "predicted_duration": max(1, int(round(pred_duration))),
-                "confidence_score": round(confidence, 4),
+                "predicted_duration": max(1, int(round(pred_dur))),
+                "confidence_score": min(0.95, confidence),
                 "source": "lstm",
             }
         except Exception as e:
@@ -150,95 +186,164 @@ class PredictionService:
             return self._heuristic_predict(features)
 
     def _heuristic_predict(self, features: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Rule-based heuristic fallback that uses real feature values.
-        This is NOT random — it uses the actual task characteristics.
-        """
-        workload = features.get("employee_workload", 0.7)
-        complexity_map = {"low": 0.1, "medium": 0.25, "high": 0.45}
-        priority_map = {"low": -0.05, "medium": 0.0, "high": 0.05, "critical": 0.1}
-        complexity_val = complexity_map.get(str(features.get("task_complexity", "medium")), 0.25)
-        priority_val = priority_map.get(str(features.get("priority", "medium")), 0.0)
-        deps = min(features.get("num_dependencies", 0), 5) * 0.04
-        hist_delay = features.get("historical_delay_rate", 0.3)
-        days_remaining = features.get("days_remaining", 10)
-        urgency = max(0.0, min(0.3, 1 / max(days_remaining, 1) * 3))
-        progress_deficit = max(0.0, features.get("expected_completion", 0.5) - features.get("completion_percentage", 0.0) / 100)
+        """Feature-driven heuristic fallback when trained models are unavailable."""
+        workload = float(features.get("employee_workload", 0.5))
+        comp_enc = _to_complexity_enc(features.get("task_complexity", 1))
+        prio_enc = _to_priority_enc(features.get("priority", 1))
+        comp_val = {0: 0.10, 1: 0.25, 2: 0.45}[comp_enc]
+        prio_val = {0: -0.05, 1: 0.0, 2: 0.05, 3: 0.10}[prio_enc]
+        deps = min(int(features.get("num_dependencies", 0)), 5) * 0.04
+        hist_delay = float(features.get("historical_delay_rate", 0.25))
+        days_remaining = max(0, int(features.get("days_remaining", 10)))
+        urgency = max(0.0, min(0.30, 3.0 / max(days_remaining, 1)))
+        comp_pct = float(features.get("completion_percentage", 0.0))
+        expected_comp = float(features.get("expected_completion", 0.5))
+        progress_deficit = max(0.0, min(0.30, expected_comp - comp_pct))
 
         raw_prob = (
-            workload * 0.30
-            + complexity_val * 0.25
-            + hist_delay * 0.20
+            workload * 0.28
+            + comp_val * 0.24
+            + hist_delay * 0.18
             + deps * 0.10
             + urgency * 0.10
-            + priority_val * 0.05
+            + progress_deficit * 0.05
+            + prio_val * 0.05
         )
         delay_prob = min(0.97, max(0.02, raw_prob))
-        est_dur = features.get("estimated_duration", 5)
-        pred_duration = int(round(est_dur * (1 + delay_prob * 0.8)))
-        confidence = 0.65  # Lower confidence for heuristic
+        est_dur = float(features.get("estimated_duration", 5))
+        pred_duration = int(round(est_dur * (1 + delay_prob * 0.75)))
 
         return {
             "delay_probability": round(delay_prob, 4),
             "predicted_duration": max(1, pred_duration),
-            "confidence_score": confidence,
+            "confidence_score": 0.62,
             "source": "heuristic",
         }
 
     def get_feature_importance(self, delay_prob: float, features: Dict[str, Any]) -> Dict[str, float]:
-        """
-        Compute approximate SHAP-style feature importance based on feature contributions.
-        """
-        workload = features.get("employee_workload", 0.7)
-        complexity_map = {"low": 0.1, "medium": 0.25, "high": 0.45}
-        complexity_val = complexity_map.get(str(features.get("task_complexity", "medium")), 0.25)
-        hist_delay = features.get("historical_delay_rate", 0.3)
-        days_remaining = features.get("days_remaining", 10)
-        urgency = max(0.0, min(0.3, 1 / max(days_remaining, 1) * 3))
+        workload = float(features.get("employee_workload", 0.5))
+        comp_enc = _to_complexity_enc(features.get("task_complexity", 1))
+        comp_val = {0: 0.10, 1: 0.25, 2: 0.45}[comp_enc]
+        hist_delay = float(features.get("historical_delay_rate", 0.25))
+        days_remaining = max(0, int(features.get("days_remaining", 10)))
+        urgency = max(0.0, min(0.30, 3.0 / max(days_remaining, 1)))
+        deps = min(int(features.get("num_dependencies", 0)), 5) * 0.04
 
         raw = {
             "employee_workload": workload * 0.30,
-            "task_complexity": complexity_val * 0.25,
+            "task_complexity": comp_val * 0.25,
             "historical_delay_rate": hist_delay * 0.20,
-            "dependency_count": features.get("num_dependencies", 0) * 0.04,
-            "deadline_urgency": urgency * 0.10,
+            "dependency_count": deps * 2.5,
+            "deadline_urgency": urgency * 0.35,
         }
-        total = sum(raw.values()) or 1
+        total = sum(raw.values()) or 1.0
         return {k: round(v / total, 4) for k, v in raw.items()}
 
-    def build_explanation(self, delay_prob: float, features: Dict[str, Any], importance: Dict[str, float]) -> str:
+    def build_explanation(
+        self, delay_prob: float, features: Dict[str, Any], importance: Dict[str, float]
+    ) -> str:
         parts = []
-        workload = features.get("employee_workload", 0.7)
+        workload = float(features.get("employee_workload", 0.5))
         if workload > 0.85:
             parts.append(f"Assigned employee is at {int(workload * 100)}% utilization (overloaded)")
-        complexity = features.get("task_complexity", "medium")
-        if str(complexity) == "high":
-            parts.append("Task complexity is High, increasing inherent uncertainty")
-        hist = features.get("historical_delay_rate", 0.3)
-        if hist > 0.4:
-            parts.append(f"Historical delay rate for similar tasks is {int(hist * 100)}%")
-        deps = features.get("num_dependencies", 0)
-        if deps > 2:
-            parts.append(f"{deps} prerequisite tasks increase blocking risk")
-        days = features.get("days_remaining", 10)
-        if days < 7:
-            parts.append(f"Only {days} days remaining before deadline")
+        elif workload > 0.65:
+            parts.append(f"Assignee utilization is moderately high ({int(workload * 100)}%)")
+
+        if _to_complexity_enc(features.get("task_complexity", 1)) == 2:
+            parts.append("Task complexity is High, increasing technical uncertainty")
+
+        hist = float(features.get("historical_delay_rate", 0.25))
+        if hist > 0.35:
+            parts.append(f"Historical delay rate on related work is {int(hist * 100)}%")
+
+        deps = int(features.get("num_dependencies", 0))
+        if deps >= 2:
+            parts.append(f"{deps} prerequisite tasks increase upstream blocking risk")
+
+        days = int(features.get("days_remaining", 10))
+        if days <= 7:
+            parts.append(f"Only {days} day(s) remaining before deadline")
 
         if not parts:
-            parts.append("Multiple risk factors contribute to the predicted delay probability")
+            parts.append("Combined task complexity, workload, and schedule buffer factors")
 
         top_factor = max(importance, key=importance.get)
         return (
-            f"Primary driver ({int(importance[top_factor]*100)}%): {top_factor.replace('_', ' ').title()}. "
-            + " · ".join(parts) + "."
+            f"Primary driver ({int(importance[top_factor] * 100)}%): "
+            f"{top_factor.replace('_', ' ').title()}. "
+            + " · ".join(parts)
+            + "."
         )
 
+    def predict_dependency(
+        self,
+        task_a: Any,
+        task_b: Any,
+        idx_a: int,
+        idx_b: int,
+    ) -> Tuple[float, str]:
+        """
+        Predict probability that task_b depends on task_a (task_a -> task_b).
+        Returns (confidence, human-readable reason).
+        """
+        self._try_load()
+
+        prio_a = _to_priority_enc(getattr(task_a, "priority", "medium"))
+        prio_b = _to_priority_enc(getattr(task_b, "priority", "medium"))
+        comp_a = _to_complexity_enc(getattr(task_a, "complexity", "medium"))
+        comp_b = _to_complexity_enc(getattr(task_b, "complexity", "medium"))
+        idx_diff = max(1, idx_b - idx_a)
+        prio_diff = abs(prio_a - prio_b)
+
+        name_a = (getattr(task_a, "name", "") or "").lower()
+        name_b = (getattr(task_b, "name", "") or "").lower()
+        same_type = int(any(w in name_b for w in name_a.split() if len(w) > 3))
+        same_cat = 1
+
+        prob = 0.0
+        if self.dep_model is not None and self.dep_scaler is not None:
+            try:
+                vec = np.array([[
+                    prio_a, prio_b, comp_a, comp_b,
+                    idx_diff, prio_diff, same_type, same_cat,
+                ]], dtype=np.float32)
+                scaled = self.dep_scaler.transform(vec)
+                if hasattr(self.dep_model, "predict_proba"):
+                    prob = float(self.dep_model.predict_proba(scaled)[0][1])
+                else:
+                    prob = float(self.dep_model.predict(scaled, verbose=0).flatten()[0])
+            except Exception as e:
+                print(f"[Dep predict error]: {e}")
+
+        stages = [
+            ("auth", "schema", "database", "design", "setup"),
+            ("api", "backend", "catalog", "gateway", "payment", "service"),
+            ("ui", "frontend", "cart", "checkout", "dashboard"),
+            ("test", "qa", "audit", "deploy", "release"),
+        ]
+        stage_a = next((i for i, kws in enumerate(stages) if any(k in name_a for k in kws)), -1)
+        stage_b = next((i for i, kws in enumerate(stages) if any(k in name_b for k in kws)), -1)
+
+        reasons = []
+        if stage_a != -1 and stage_b != -1 and stage_a < stage_b:
+            prob = max(prob, 0.78)
+            reasons.append(f"'{task_a.name}' belongs to an upstream build stage before '{task_b.name}'")
+        if same_type:
+            prob = min(0.95, max(prob, 0.68))
+            reasons.append("shared domain keywords suggest functional coupling")
+        if idx_diff <= 2 and prob >= 0.5:
+            reasons.append(f"close execution sequence (step delta {idx_diff})")
+        if not reasons:
+            reasons.append("task priority/complexity gradient matches historical dependency patterns")
+
+        return round(float(np.clip(prob, 0.05, 0.96)), 4), "; ".join(reasons).capitalize()
+
     def get_risk_level(self, prob: float) -> str:
-        if prob <= 0.25:
+        if prob <= settings.RISK_LOW_THRESHOLD:
             return "low"
-        elif prob <= 0.50:
+        if prob <= settings.RISK_MODERATE_THRESHOLD:
             return "moderate"
-        elif prob <= 0.75:
+        if prob <= settings.RISK_HIGH_THRESHOLD:
             return "high"
         return "critical"
 

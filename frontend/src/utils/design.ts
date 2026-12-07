@@ -1,40 +1,40 @@
-// Design system types and utilities
+// Design system tokens and utilities (Clean White & Indigo Intelligence theme)
 export const colors = {
-  bg: '#0B1020',
-  sidebar: '#10172A',
-  card: '#151F35',
-  cardHover: '#1a2540',
-  primary: '#7667F5',
-  primaryDark: '#5a4ed4',
-  secondary: '#28B8D5',
-  success: '#20C997',
-  warning: '#FFB84D',
-  danger: '#FF5C75',
-  text: '#F5F7FF',
-  textSecondary: '#929DB5',
-  border: '#1E2D4A',
+  bg: '#F8FAFC',
+  sidebar: '#FFFFFF',
+  card: '#FFFFFF',
+  cardHover: '#F1F5F9',
+  primary: '#4F46E5',
+  primaryDark: '#4338CA',
+  secondary: '#0284C7',
+  success: '#059669',
+  warning: '#D97706',
+  danger: '#DC2626',
+  text: '#0F172A',
+  textSecondary: '#64748B',
+  border: '#E2E8F0',
 } as const;
 
 export const riskColors = {
-  low: '#20C997',
-  moderate: '#FFB84D',
-  high: '#FF8C42',
-  critical: '#FF5C75',
+  low: '#059669',
+  moderate: '#D97706',
+  high: '#EA580C',
+  critical: '#DC2626',
 } as const;
 
 export const statusColors: Record<string, string> = {
-  'not_started': '#929DB5',
-  'in_progress': '#28B8D5',
-  'completed': '#20C997',
-  'blocked': '#FF5C75',
-  'delayed': '#FFB84D',
+  not_started: '#64748B',
+  in_progress: '#0284C7',
+  completed: '#059669',
+  blocked: '#DC2626',
+  delayed: '#D97706',
 };
 
 export const priorityColors: Record<string, string> = {
-  'low': '#20C997',
-  'medium': '#28B8D5',
-  'high': '#FFB84D',
-  'critical': '#FF5C75',
+  low: '#059669',
+  medium: '#0284C7',
+  high: '#D97706',
+  critical: '#DC2626',
 };
 
 export function cn(...classes: (string | undefined | null | false)[]): string {
@@ -52,9 +52,14 @@ export function getRiskColor(probability: number): string {
   return riskColors[getRiskLevel(probability)];
 }
 
-export function formatDate(date: string | Date): string {
-  return new Date(date).toLocaleDateString('en-US', {
-    year: 'numeric', month: 'short', day: 'numeric',
+export function formatDate(date: string | Date | undefined | null): string {
+  if (!date) return '—';
+  const d = new Date(date);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
   });
 }
 

@@ -116,18 +116,20 @@ DATABASE_URL=postgresql+asyncpg://user:pass@localhost/taskweaver
 | Page | Description |
 |------|-------------|
 | Landing | Animated dependency network, features overview |
-| Dashboard | KPI cards, charts, risk alerts, activity feed |
-| Projects | CRUD with risk indicators, progress tracking |
-| Project Workspace | Kanban, Gantt, dependencies, AI predictions |
-| Tasks | List/Kanban views with full CRUD |
-| Dependency Intelligence | Interactive React Flow graph |
-| AI Delay Forecasting | LSTM predictions with feature importance |
-| Risk Analysis | Radar charts, per-project risk scoring |
-| What-If Simulator | Scenario simulation with schedule impact |
-| Workload Intelligence | Team utilization, overload detection |
-| AI Insights | Chat interface with Groq API |
-| Reports | Historical performance analytics |
-| Settings | Profile, notifications, risk thresholds |
+| Overview (`/dashboard`) | Live KPI cards, planned vs delivered chart, risk profile, CPM schedule forecasts |
+| Projects (`/projects`, `/projects/:id`) | Templates, archiving, Kanban drag-and-drop, CPM Gantt timeline, milestones, collaboration |
+| My Tasks (`/tasks`) | List & 5-column drag-and-drop Kanban with subtasks, labels, and TaskHistory audit trail |
+| Calendar (`/calendar`) | Unified task deadlines, project deadlines, milestones & overdue alerts |
+| Smart Import (`/import`) | CSV/Excel upload, column detection, editable preview, approval-gated dependencies |
+| Dependencies & Ripple (`/dependencies`) | Interactive React Flow DAG, AI dependency review, cycle check & delay propagation map |
+| Delay Forecasting (`/forecasting`) | Dual-head ML delay probabilities, feature attribution & honest evaluation benchmarks |
+| Health & Risk (`/risk`) | Explainable 0–100 Project Health Score (configurable weights) & Risk Radar |
+| What-If Simulator (`/simulator`) | Delay injection, fast-tracking, reassignment, dependency tests & Beta-PERT Monte Carlo |
+| Workload Analytics (`/workload`) | Live utilization, overload detection & manager-approved rebalance suggestions |
+| AI Project Copilot (`/insights`) | Groq LLaMA 3.3 assistant grounded in live DB/CPM with approval-gated action proposals |
+| Portfolio Analytics (`/reports`) | Cross-project health, category breakdown, multi-project over-allocation & CSV export |
+| Teams & Roles (`/teams`) | Organization workspace, teams, member assignments & RBAC role management |
+| Settings (`/settings`) | Live profile, password update, notification preferences & risk thresholds |
 
 ---
 

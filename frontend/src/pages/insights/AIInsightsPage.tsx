@@ -1,98 +1,61 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Send, User, Loader2, Sparkles, AlertCircle } from 'lucide-react';
-import { Card, CardHeader } from '../../components/ui/Card';
+import { motion } from 'framer-motion';
+import { Bot, Send, User, Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { assistantApi } from '../../services/api';
+import { Select } from '../../components/ui/Input';
+import { assistantApi, projectsApi, employeesApi, getApiErrorMessage } from '../../services/api';
+import type { Project } from '../../types';
+
+interface SuggestedAction {
+  id: string;
+  type: string;
+  title: string;
+  reason: string;
+  payload: { task_id: string; to_employee_id: string };
+}
 
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  sources?: string[];
+  suggested_actions?: SuggestedAction[];
   timestamp: Date;
 }
 
 const suggestedQuestions = [
+  'What should my team focus on today?',
   'Which tasks have the highest delay risk?',
-  'Why is the Mobile Banking App likely to be delayed?',
-  'Which employees are overloaded?',
+  'Who is overloaded and how should we reassign tasks?',
   'What tasks are on the critical path?',
-  'How can we reduce project delays?',
-  'What happens if the Payment Gateway is delayed by 5 days?',
+  'Why might this project fall behind schedule?',
+  'How can we reduce project delay risk?',
 ];
 
-// Intelligent demo responses
-const demoResponses: Record<string, string> = {
-  default: `Based on current project data and LSTM model predictions:
-
-**High-Risk Tasks Requiring Immediate Attention:**
-
-1. **Payment Gateway Integration** (E-Commerce Platform) — 82% delay probability
-   - Assigned employee (Sarah Kim) at 95% utilization
-   - 2 unresolved blocking prerequisites
-   - On the critical path
-
-2. **API Rate Limiting** — 78% delay probability  
-   - Deadline is Nov 8 — only 6 days away
-   - Employee overloaded
-   - Critical path task
-
-3. **CRM Data Mapping** — 65% delay probability
-   - Scope expanded post-estimation
-   - External Salesforce dependency not yet resolved
-
-**Recommendation:** Prioritize unblocking the Payment Gateway. A 4-day delay on that task cascades to a 6-day project delay due to its critical path position.`,
-
-  overloaded: `**Workload Analysis:**
-
-Currently **2 team members** are critically overloaded:
-
-| Employee | Utilization | Active Tasks |
-|----------|------------|--------------|
-| Sarah Kim | **95%** ⚠ | 6 tasks |
-| Emily Chen | **91%** ⚠ | 5 tasks |
-
-**Available Capacity:**
-- David Wilson: 35% utilization — can absorb 2-3 medium tasks
-- Tom Parker: 62% utilization — has some bandwidth
-
-**Note:** Rebalancing requires manager approval. I cannot automatically reassign tasks.`,
-
-  critical: `**Critical Path Analysis:**
-
-The current critical path for E-Commerce Platform:
-\`\`\`
-User Auth Module ✅
-  → Payment Gateway Integration 🔴 (BLOCKED - 82% delay risk)
-    → Order Processing ⏳
-      → Checkout Flow ⏳
-        → Production Deploy ⏳
-\`\`\`
-
-**Key Finding:** Payment Gateway Integration is the primary bottleneck. It has 0 float, meaning any delay directly extends the project deadline.
-
-**Mobile Banking App critical path** is also at risk with 3 tasks concurrently blocked.`,
-};
-
-function getResponse(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes('overload') || lower.includes('employee') || lower.includes('workload')) return demoResponses.overloaded;
-  if (lower.includes('critical path') || lower.includes('critical')) return demoResponses.critical;
-  return demoResponses.default;
-}
-
 export function AIInsightsPage() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('');
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '0',
       role: 'assistant',
-      content: `👋 Hello! I'm your TASKWEAVER AI Assistant, powered by real-time project data and LSTM predictions.\n\nI can answer questions about task delays, project risks, team workload, critical paths, and what-if scenarios. What would you like to know?`,
+      content: `Hello! I'm your TASKWEAVER AI Copilot, grounded directly in your live database, Critical Path schedule, and ML delay predictions.\n\nSelect a project above and ask about delay risks, overloaded team members, critical-path blockers, or natural-language reassignment proposals.`,
       timestamp: new Date(),
     },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    projectsApi.list({ page_size: 100 }).then(r => {
+      const items: Project[] = r.data?.items || [];
+      setProjects(items);
+      if (items[0]) setSelectedProjectId(items[0].id);
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -107,73 +70,85 @@ export function AIInsightsPage() {
     setLoading(true);
 
     try {
-      const res = await assistantApi.chat(text);
+      const res = await assistantApi.chat(text, selectedProjectId ? { project_id: selectedProjectId } : undefined);
       const assistantMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: res.data.response || getResponse(text),
+        content: res.data.response,
+        sources: res.data.sources || [],
+        suggested_actions: res.data.suggested_actions || [],
         timestamp: new Date(),
       };
       setMessages(prev => [...prev, assistantMsg]);
-    } catch {
-      // Fallback demo response
-      await new Promise(r => setTimeout(r, 1200));
-      const assistantMsg: Message = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: getResponse(text),
-        timestamp: new Date(),
-      };
-      setMessages(prev => [...prev, assistantMsg]);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'AI Assistant request failed'));
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
-  const formatContent = (content: string) => {
-    // Simple markdown-like formatting
-    return content
-      .split('\n')
-      .map((line, i) => {
-        if (line.startsWith('**') && line.endsWith('**')) {
-          return <p key={i} className="font-semibold text-slate-900 mt-2">{line.slice(2, -2)}</p>;
-        }
-        if (line.startsWith('- ') || line.startsWith('* ')) {
-          return <li key={i} className="ml-4 text-slate-700">{line.slice(2)}</li>;
-        }
-        if (line.match(/^\d+\./)) {
-          return <li key={i} className="ml-4 text-slate-700">{line}</li>;
-        }
-        if (line.startsWith('#')) {
-          return <p key={i} className="font-bold text-indigo-700 mt-2">{line.replace(/^#+\s/, '')}</p>;
-        }
-        if (line.trim() === '') return <br key={i} />;
-        // Bold text within lines
-        const parts = line.split(/\*\*(.*?)\*\*/g);
-        return (
-          <p key={i} className="text-slate-700">
-            {parts.map((part, j) => j % 2 === 1 ? <strong key={j} className="text-slate-900 font-bold">{part}</strong> : part)}
-          </p>
-        );
-      });
+  const handleApproveAction = async (msgId: string, act: SuggestedAction) => {
+    try {
+      await employeesApi.applyRecommendation(act.payload.task_id, act.payload.to_employee_id);
+      toast.success(`Approved & executed: ${act.title}`);
+      setMessages(prev =>
+        prev.map(m =>
+          m.id === msgId
+            ? { ...m, suggested_actions: (m.suggested_actions || []).filter(a => a.id !== act.id) }
+            : m
+        )
+      );
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Manager approval required to execute action'));
+    }
   };
+
+  const formatContent = (content: string) =>
+    content.split('\n').map((line, i) => {
+      if (line.startsWith('**') && line.endsWith('**')) {
+        return <p key={i} className="font-semibold text-slate-900 mt-2">{line.slice(2, -2)}</p>;
+      }
+      if (line.startsWith('- ') || line.startsWith('* ') || line.startsWith('• ')) {
+        return <li key={i} className="ml-4 text-slate-700">{line.slice(2)}</li>;
+      }
+      if (line.match(/^\d+\./)) {
+        return <li key={i} className="ml-4 text-slate-700">{line}</li>;
+      }
+      if (line.startsWith('#')) {
+        return <p key={i} className="font-bold text-indigo-700 mt-2">{line.replace(/^#+\s/, '')}</p>;
+      }
+      if (line.trim() === '') return <br key={i} />;
+      const parts = line.split(/\*\*(.*?)\*\*/g);
+      return (
+        <p key={i} className="text-slate-700">
+          {parts.map((part, j) => j % 2 === 1 ? <strong key={j} className="text-slate-900 font-bold">{part}</strong> : part)}
+        </p>
+      );
+    });
 
   return (
     <div className="space-y-6 h-full">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">AI Insights Center</h1>
-          <p className="text-sm text-slate-500 mt-1">Ask questions about your projects, tasks, risks, and predictions</p>
+          <h1 className="text-2xl font-bold text-slate-900">AI Project Copilot</h1>
+          <p className="text-sm text-slate-500 mt-1">Context-aware assistant grounded on live DB records, CPM & ML delay intelligence</p>
         </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-indigo-50 border border-indigo-200 rounded-xl">
-          <Sparkles size={14} className="text-indigo-600" />
-          <span className="text-xs text-indigo-700 font-medium">Connected to live project data</span>
+        <div className="flex items-center gap-3">
+          <Select
+            value={selectedProjectId}
+            onChange={e => setSelectedProjectId(e.target.value)}
+            className="w-60"
+            options={projects.map(p => ({ value: p.id, label: `Focus: ${p.name}` }))}
+          />
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-indigo-50 border border-indigo-200 rounded-xl">
+            <Sparkles size={14} className="text-indigo-600" />
+            <span className="text-xs text-indigo-700 font-medium">Live DB Grounded</span>
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6" style={{ height: 'calc(100vh - 260px)', minHeight: 480 }}>
-        {/* Chat */}
         <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl flex flex-col overflow-hidden shadow-xs">
-          {/* Messages */}
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             {messages.map((msg) => (
               <motion.div
@@ -188,7 +163,7 @@ export function AIInsightsPage() {
                   </div>
                 )}
                 <div
-                  className={`max-w-[80%] rounded-2xl px-4 py-3 ${
+                  className={`max-w-[82%] rounded-2xl px-4 py-3 ${
                     msg.role === 'user'
                       ? 'bg-indigo-600 text-white rounded-tr-sm shadow-xs'
                       : 'bg-slate-50 border border-slate-200 rounded-tl-sm text-slate-800'
@@ -199,9 +174,27 @@ export function AIInsightsPage() {
                   ) : (
                     <p className="text-sm">{msg.content}</p>
                   )}
-                  <p className="text-[10px] mt-2 opacity-50">
-                    {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </p>
+
+                  {/* Manager-Approval Action Proposals */}
+                  {(msg.suggested_actions || []).map(act => (
+                    <div key={act.id} className="mt-3 p-3 bg-white border border-indigo-200 rounded-xl text-xs space-y-2">
+                      <p className="font-bold text-indigo-900">Proposed Action (Approval Required): {act.title}</p>
+                      <p className="text-slate-600">{act.reason}</p>
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="success" icon={<CheckCircle2 size={12} />} onClick={() => handleApproveAction(msg.id, act)}>
+                          Approve & Execute
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {msg.sources && msg.sources.length > 0 && (
+                    <div className="mt-2 pt-1.5 border-t border-slate-200/70 flex flex-wrap gap-1.5">
+                      {msg.sources.map(s => (
+                        <span key={s} className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500">{s}</span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {msg.role === 'user' && (
                   <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center flex-shrink-0 mt-1 text-slate-600">
@@ -215,20 +208,14 @@ export function AIInsightsPage() {
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 flex items-center justify-center">
                   <Bot size={15} className="text-white" />
                 </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3">
-                  <div className="flex gap-1 items-center h-5">
-                    {[0, 0.2, 0.4].map(delay => (
-                      <motion.div key={delay} animate={{ y: [0, -4, 0] }} transition={{ repeat: Infinity, duration: 0.8, delay }}
-                        className="w-1.5 h-1.5 bg-indigo-600 rounded-full" />
-                    ))}
-                  </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-xs text-slate-500">
+                  Querying live database & CPM schedule...
                 </div>
               </div>
             )}
             <div ref={bottomRef} />
           </div>
 
-          {/* Input */}
           <div className="p-4 border-t border-slate-200 bg-white">
             <div className="flex gap-2">
               <input
@@ -236,7 +223,7 @@ export function AIInsightsPage() {
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && sendMessage(input)}
-                placeholder="Ask about delays, risks, dependencies, workload..."
+                placeholder="Ask about delays, critical path, overloaded members, or request a reassignment plan..."
                 className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600"
               />
               <Button onClick={() => sendMessage(input)} disabled={!input.trim() || loading} icon={<Send size={16} />}>
@@ -246,10 +233,9 @@ export function AIInsightsPage() {
           </div>
         </div>
 
-        {/* Sidebar - Suggested Questions */}
         <div className="space-y-4">
           <Card padding="sm">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Suggested Questions</p>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Suggested Prompts</p>
             <div className="space-y-2">
               {suggestedQuestions.map((q) => (
                 <button
@@ -267,7 +253,7 @@ export function AIInsightsPage() {
             <div className="flex items-start gap-2">
               <AlertCircle size={14} className="text-amber-600 mt-0.5 flex-shrink-0" />
               <p className="text-[10px] text-slate-700 font-medium leading-relaxed">
-                The AI assistant retrieves data from the actual database and prediction engine. It will not invent statistics.
+                Copilot separates live database facts from AI recommendations and never alters project data without manager approval.
               </p>
             </div>
           </div>
