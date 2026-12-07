@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -15,7 +16,7 @@ export function Topbar() {
   const [searchFocused, setSearchFocused] = useState(false);
 
   const loadNotifications = () => {
-    notificationsApi.list().then(r => setNotifications(r.data || [])).catch(() => {});
+    notificationsApi.list().then(r => setNotifications(r.data || [])).catch(() => { });
   };
 
   useEffect(() => {
@@ -42,11 +43,10 @@ export function Topbar() {
     <header className="h-16 bg-white/85 backdrop-blur-2xl border-b border-slate-200/80 flex items-center px-6 gap-4 relative z-30 shadow-sm">
       <div className="flex-1 max-w-md">
         <div
-          className={`flex items-center gap-2.5 bg-slate-100/80 border rounded-xl px-3.5 py-2 transition-all duration-300 ${
-            searchFocused
+          className={`flex items-center gap-2.5 bg-slate-100/80 border rounded-xl px-3.5 py-2 transition-all duration-300 ${searchFocused
               ? 'border-indigo-500 shadow-[0_0_15px_rgba(99,102,241,0.12)] bg-white ring-2 ring-indigo-500/10'
               : 'border-slate-200/90 hover:border-slate-300'
-          }`}
+            }`}
         >
           <Search size={15} className="text-slate-400 flex-shrink-0" />
           <input
@@ -113,9 +113,8 @@ export function Topbar() {
                       <div
                         key={n.id}
                         onClick={() => handleMarkRead(n.id)}
-                        className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${
-                          n.read ? 'bg-slate-50 border-slate-100 text-slate-500' : 'bg-indigo-50/60 border-indigo-200 text-slate-900'
-                        }`}
+                        className={`p-2.5 rounded-xl border text-xs cursor-pointer transition-colors ${n.read ? 'bg-slate-50 border-slate-100 text-slate-500' : 'bg-indigo-50/60 border-indigo-200 text-slate-900'
+                          }`}
                       >
                         <div className="flex justify-between gap-2 mb-0.5">
                           <span className="font-semibold truncate">{n.title}</span>

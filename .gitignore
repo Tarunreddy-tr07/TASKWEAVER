@@ -27,3 +27,4 @@ dist-ssr/
 *.swo
 
 .venv/
+backend/uploads/
