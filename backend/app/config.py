@@ -16,7 +16,13 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3001",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "https://taskweaver.app",
+        "https://www.taskweaver.app",
     ]
+    ALLOWED_ORIGIN_REGEX: Optional[str] = (
+        r"^https://([a-zA-Z0-9-]+\.)*taskweaver\.app$"
+        r"|^https://[a-zA-Z0-9-]+\.vercel\.app$"
+    )
 
     # Database — SQLite for dev, PostgreSQL for production
     DATABASE_URL: str = "sqlite+aiosqlite:///./taskweaver.db"

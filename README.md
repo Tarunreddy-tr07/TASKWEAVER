@@ -85,6 +85,13 @@ GROQ_API_KEY=your_groq_api_key_here
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost/taskweaver
 ```
 
+The backend permits TaskWeaver and Vercel frontend origins by default. If deploying
+the frontend to another domain, set `ALLOWED_ORIGINS` on the backend to a JSON
+array containing that exact origin, for example:
+```
+ALLOWED_ORIGINS=["https://app.example.com"]
+```
+
 ---
 
 ## 🧠 AI Features
